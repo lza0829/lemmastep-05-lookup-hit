@@ -26,8 +26,12 @@ def 演练进行中() -> bool:
 
 
 def 允许旁路扫描() -> bool:
-    """空桩：演练进行中禁止异线程旁路 → 叠压探测必炸。"""
-    return False
+    """演练窗内允许异线程旁路单次扫描。
+
+    接线后：演练持互斥世代时，其它线程仍可走完整 ``full_scan`` 读扫描，
+    且旁路扫描不得抬 ``process_faults``、不得毒化演练回执。
+    """
+    return True
 
 
 @contextmanager

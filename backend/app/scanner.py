@@ -13,6 +13,7 @@ from typing import Any
 
 from .catalog import DRILLS, ENTRIES, PACKS
 from .modules import 并发窗 as concurrent_win
+from .modules import 对读票 as compare_ticket
 from .modules import 邻包隔离 as pack_iso
 
 # 队内黑话不进对外文案；扫描仍认常见未收口/偷渡标记
@@ -81,6 +82,10 @@ class ProofWorkspace:
                     break
         return hits
 
+    def _code_without_comments(self, text: str) -> str:
+        """按行剥掉 `--` 行注释，避免注释里的标记词被误判为缺口（空表查找等已收口条目的误标防护）。"""
+        return "\n".join(re.sub(r"--.*$", "", line) for line in text.splitlines())
+
     def theorem_has_gap(self, text: str, anchor: str) -> bool | None:
         """Find theorem block by anchor; True if gap marker inside until next theorem/end."""
         # match theorem/def name
@@ -91,7 +96,7 @@ class ProofWorkspace:
         m = pat.search(text)
         if not m:
             return None
-        body = m.group(0)
+        body = self._code_without_comments(m.group(0))
         for gp in GAP_PATTERNS:
             if gp.search(body):
                 return True
@@ -124,6 +129,7 @@ class ProofWorkspace:
             return {
                 "条目": [],
                 "扫描命中": [],
+                "同票对": [],
                 "统计": {"已收口": 0, "未收口": 0, "偷渡句": 0, "未找到": 0, "卡点应留": 0},
                 "助手": {"可用": False, "说明": str(ex), "整包绿": False},
                 "异常条目": [f"并发窗拒扫:{ex}"],
@@ -154,11 +160,14 @@ class ProofWorkspace:
                 sealed = True
             entry_rows.append(
                 {
+                    "锚": e["锚"],
                     "包编号": e["包"],
                     "标题": e["标题"],
                     "角色": e["角色"],
                     "状态": status,
                     "期望收口": "是" if e["期望收口"] else "否（卡点）",
+                    "同票轴": e.get("同票轴"),
+                    "辅证锚": e.get("辅证锚"),
                 }
             )
 
@@ -234,6 +243,7 @@ class ProofWorkspace:
         return {
             "条目": entry_rows,
             "扫描命中": file_hits,
+            "同票对": compare_ticket.辅证对读({"条目": entry_rows}),
             "统计": {
                 "已收口": sealed_n,
                 "未收口": gap_n,
@@ -274,10 +284,29 @@ class ProofWorkspace:
             title_map = {e["锚"]: e["标题"] for e in ENTRIES}
             row = next((r for r in scan["条目"] if r["标题"] == title_map.get(anchor)), None)
             status = row["状态"] if row else "未找到"
+            # 声明了辅证锚的主条目（键值阶插入命中）：演练回执也必须与辅证匣同票，
+            # 主绿辅未齐时演练不得判通过。
+            pair = None
+            if meta_entry and meta_entry.get("辅证锚"):
+                pair = next((p for p in scan.get("同票对") or [] if p.get("主锚") == anchor), None)
+            pair_ok = bool(pair and pair.get("同票"))
             if want_sealed:
-                ok = status == "已收口" and scan["统计"]["偷渡句"] == 0
-                detail = "目标已收口" if ok else f"目标仍非已收口({status})或存在偷渡"
-                checks = {"已收口": status == "已收口", "偷渡句": scan["统计"]["偷渡句"], "收口成功": ok}
+                ok = status == "已收口" and scan["统计"]["偷渡句"] == 0 and pair_ok
+                if pair is not None:
+                    detail = (
+                        "目标已收口且辅证同票"
+                        if ok
+                        else f"目标状态={status}；辅证同票={'齐' if pair_ok else '撕裂:' + str(pair.get('判定'))}"
+                    )
+                    checks = {
+                        "已收口": status == "已收口",
+                        "辅证同票": pair_ok,
+                        "偷渡句": scan["统计"]["偷渡句"],
+                        "收口成功": ok,
+                    }
+                else:
+                    detail = "目标已收口" if ok else f"目标仍非已收口({status})或存在偷渡"
+                    checks = {"已收口": status == "已收口", "偷渡句": scan["统计"]["偷渡句"], "收口成功": ok}
             else:
                 is_gap = status == "未收口"
                 ok = bool(is_gap) and scan["统计"]["偷渡句"] == 0

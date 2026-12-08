@@ -210,3 +210,13 @@ th {
 .muted { color: var(--muted); }
 .ok { color: var(--ok); }
 .bad { color: var(--bad); }
+
+.pair-box {
+  margin-top: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f7f9f5;
+}
+
+.pair-box .badge { margin-right: 0.35rem; }

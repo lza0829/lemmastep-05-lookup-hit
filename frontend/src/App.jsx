@@ -18,6 +18,45 @@ function Badge({ ok, text }) {
   return <span className={`badge ${ok ? 'ok' : 'bad'}`}>{text}</span>
 }
 
+function PairPanel({ pairs, onOpenCompare }) {
+  if (!pairs || !pairs.length) return null
+  return (
+    <div className="pair-box">
+      <h2 style={{ marginTop: '1.2rem' }}>主辅同票互证（辅证匣 ⇄ 对读栏，唯一轴：辅证匣）</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>主条目（对读栏）</th>
+            <th>主状态</th>
+            <th>辅证条目（辅证匣）</th>
+            <th>辅状态</th>
+            <th>同票判定</th>
+            {onOpenCompare && <th />}
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.map((p, i) => (
+            <tr key={`${p.主锚}-${p.辅锚}-${i}`}>
+              <td>{p.主标题}</td>
+              <td><Badge ok={p.主状态 === '已收口'} text={p.主状态} /></td>
+              <td>{p.辅标题}</td>
+              <td><Badge ok={p.辅状态 === '已收口'} text={p.辅状态} /></td>
+              <td><Badge ok={!!p.同票} text={p.同票 ? '同票' : '撕裂'} /> {p.判定}</td>
+              {onOpenCompare && (
+                <td>
+                  <button className="action secondary" type="button" onClick={onOpenCompare}>
+                    成对打开对读栏
+                  </button>
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function App() {
   const [tab, setTab] = useState('证册廊')
   const [busy, setBusy] = useState(false)
@@ -31,6 +70,7 @@ export default function App() {
   const [drills, setDrills] = useState([])
   const [drillRows, setDrillRows] = useState([])
   const [compare, setCompare] = useState([])
+  const [votePairs, setVotePairs] = useState([])
   const [exportText, setExportText] = useState('')
 
   const refreshStatus = useCallback(async () => {
@@ -51,12 +91,14 @@ export default function App() {
         if (name === '辅证匣') {
           const a = await api('/api/aux')
           setAux(a.辅证 || [])
+          setVotePairs(a.同票对 || [])
         }
         if (name === '收口灯' || name === '禁偷渡' || name === '对读栏') {
           const r = await api('/api/check/run', { method: 'POST' })
           setLimits(r.门槛)
           setScanHits(r.扫描?.扫描命中 || [])
           setCompare(r.扫描?.条目 || [])
+          setVotePairs(r.扫描?.同票对 || [])
           await refreshStatus()
         }
         if (name === '演练步') {
@@ -84,6 +126,7 @@ export default function App() {
       setLimits(r.门槛)
       setScanHits(r.扫描?.扫描命中 || [])
       setCompare(r.扫描?.条目 || [])
+      setVotePairs(r.扫描?.同票对 || [])
       setFlash(`扫描完成 · 耗时 ${r.扫描?.耗时毫秒 ?? '-'} ms`)
       await refreshStatus()
     } catch (e) {
@@ -276,6 +319,7 @@ export default function App() {
                 )}
               </tbody>
             </table>
+            <PairPanel pairs={votePairs} onOpenCompare={() => setTab('对读栏')} />
           </>
         )}
 
@@ -442,6 +486,7 @@ export default function App() {
                 导出收口摘要
               </button>
             </div>
+            <PairPanel pairs={votePairs} />
             <table>
               <thead>
                 <tr>

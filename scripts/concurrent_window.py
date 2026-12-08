@@ -60,6 +60,11 @@ def main() -> int:
         return 2
     if int(batch.get("未过条数") or 0) != 0:
         return 3
+    faults_batch = int(batch.get("进程异常合计") or 0)
+    faults_status = int(after.get("进程异常") or 0)
+    if faults_batch != 0 or faults_status != 0:
+        print(json.dumps({"错": "异常退出计数非零", "批次进程异常合计": faults_batch, "班况进程异常": faults_status}, ensure_ascii=False))
+        return 4
     return 0
 
 

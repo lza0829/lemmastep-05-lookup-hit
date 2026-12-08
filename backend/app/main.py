@@ -47,8 +47,11 @@ def _gates(extra: dict[str, Any] | None = None) -> dict[str, Any]:
     fail_n = int((extra or {}).get("未过条数", 0))
     smuggle = int((scan.get("统计") or {}).get("偷渡句") or 0)
     unexpected = len(scan.get("异常条目") or [])
+    # 每次门闩评估把三通道拨到当前扫描世代（与班况扫描次数同拍），
+    # 保证台/对读/导出同世代、同快照、同真假。
+    compare_ticket.拨同票(ws.stats.check_count)
     tear = compare_ticket.同票校验(scan)
-    # 权威账空桩：门槛「异常缺口」跟扫描集合；若实现后改走选定轴
+    # 权威账定死走扫描轴；若实现后改走选定轴，以权威账结论为准并仍计同票撕裂
     auth = authority.整包是否过(scan)
     if auth is None:
         gap_ok = unexpected == 0 and not tear
@@ -121,7 +124,11 @@ def gaps():
 
 @app.get("/api/aux")
 def aux():
-    return {"辅证": ws.aux_view()}
+    scan = ws.full_scan()
+    return {
+        "辅证": [r for r in scan["条目"] if r["角色"] == "辅助条目"],
+        "同票对": compare_ticket.辅证对读(scan),
+    }
 
 
 @app.post("/api/check/run")
@@ -203,10 +210,8 @@ def history():
 def export_summary():
     scan = ws.full_scan()
     gates = _gates({"扫描": scan})
-    # 导出闸空桩：故意跟门槛脱钩——只要偷渡为 0 就报通过（无视异常缺口）→ 谎绿
+    # 导出闸已接线：与门槛同快照、同真假（异常缺口/同票撕裂红则摘要不得通过）。
     export_pass = export_gate.摘要是否通过(scan, gates)
-    if export_pass is None:
-        export_pass = int((scan.get("统计") or {}).get("偷渡句") or 0) == 0
     lines = [
         "证阶 · 收口摘要",
         f"时间：{time_str()}",
@@ -235,10 +240,13 @@ def export_summary():
         "整包通过": bool(export_pass),
         "门槛全绿": all(g["通过"] for g in gates.values()),
         "快照指纹": compare_ticket.快照指纹(scan),
+        "同票对": compare_ticket.辅证对读(scan),
     }
 
 
 def time_str() -> str:
     import time
 
-    return time.strftime("%Y-%m-%d %H:%M:%S")
+    # 带毫秒：多轮 check/export 在同一秒内也能拿到可区分时间戳（门槛拉力要求）。
+    now = time.time()
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{int((now % 1) * 1000):03d}"
